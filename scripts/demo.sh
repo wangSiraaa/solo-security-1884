@@ -9,6 +9,7 @@ PYTHONPATH="$ROOT" python3 -m unittest discover -s tests
 python3 scripts/acceptance_demo.py
 python3 scripts/run_replays.py
 python3 scripts/summarize.py
+python3 scripts/archive_demo.py
 
 echo
 echo "Done. Records:"
@@ -17,3 +18,4 @@ echo "  records/acceptance-demo.md"
 echo "  records/replay-healthy.md"
 echo "  records/replay-flaky-wait.md"
 echo "  records/whatif-flaky-burn-early.md"
+echo "  records/archive-demo.md"

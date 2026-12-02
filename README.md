@@ -9,7 +9,8 @@
 - 掉电后从原子写入的持久 JSON / JSONL 日志继续；
 - 按机器号解释最后到底启动了第五代、第六代，还是已停用；
 - 三个逻辑班次后的第五代统一停用；
-- 同一起点的“一直健康”和“首次成功后又失败”回放。
+- 同一起点的“一直健康”和“首次成功后又失败”回放；
+- 教学档案台的补正收妥、按实际代次选签单格式、已封报告与派送不可追回历史。
 
 ## 先给结论：什么时候可以烧掉回旧版的桥？
 
@@ -42,10 +43,11 @@
 它会：
 
 1. 重新生成示例第六代包和批准摘要；
-2. 运行 8 个单元测试；
+2. 运行单元测试（控制器 + 教学档案补正/报告）；
 3. 实际执行验收脚本并改写 `records/acceptance-demo.md`；
 4. 用三台模拟机重放两种未来和一个提前烧桥反事实；
-5. 生成 `records/summary.md`。
+5. 生成 `records/summary.md`；
+6. 实际执行教学档案补正 → 已封报告流程并改写 `records/archive-demo.md`。
 
 只跑测试：
 
@@ -188,6 +190,59 @@ python3 -m museum_update --state-dir /tmp/museum-lab operate M2 \
 ```
 
 机器已停用、最近开机失败/被阻止，或当前代次已被班点策略禁止时，操作会被拒绝。
+
+## 教学档案：补正与已封保全报告
+
+终端实际启动了签过名的新程序之后，补正会送到教学档案台。档案台要回答：
+**同一套补正，哪份更正能写进已封的保全报告、正文/附页状态如何。**
+
+这些命令使用独立的档案状态目录（默认 `./archive-state`，也可用
+`MUSEUM_ARCHIVE_DIR` 或全局 `--archive-dir`）。更正由更正人自己的密钥签出；
+先用 API 登记更正人密钥（演示脚本里有 `Archive(root).register_signer(...)`）。
+
+```bash
+# 1. 按“实际在役代次”查可办的签单格式，不凭最新仓库标签推定
+python3 -m museum_update archive-format 6
+python3 -m museum_update archive-format 5
+
+# 2. 按实启代次开卷。cutoff：开审即定不可变提交版本；
+#    draft：待批稿，截止前把新更正验证后纳入，派送后再来只附卷
+python3 -m museum_update --archive-dir /tmp/arc archive-open case.json
+
+# 3. 签出并收妥更正。抄错原件摘要、超时报出、重复领取凭联都会止于明确拒件
+python3 -m museum_update --archive-dir /tmp/arc archive-sign CASE-88 corr.json --out corr.signed.json
+python3 -m museum_update --archive-dir /tmp/arc archive-ingest CASE-88 corr.signed.json --shift 0
+
+# 4. 只读核对：该实际代次下哪些进正文、哪些只作附卷/旁注、哪些待核
+python3 -m museum_update --archive-dir /tmp/arc archive-evaluate CASE-88 --generation 6
+
+# 5. 成报告并派送（不可追回；待核/超时/提交对象不符均拒件）
+python3 -m museum_update --archive-dir /tmp/arc archive-build CASE-88 --generation 6 --shift 1
+python3 -m museum_update --archive-dir /tmp/arc archive-dispatch CASE-88 RPT-CASE-88-v1 \
+  --shift 1 --recipient client-seat --generation 6
+
+# 6. 监督席只读视图、按旧卷查凭件、历史重放、拒绝倒补授权
+python3 -m museum_update --archive-dir /tmp/arc archive-oversight CASE-88 --shift 2
+python3 -m museum_update --archive-dir /tmp/arc archive-evidence CASE-88 COR-RED
+python3 -m museum_update --archive-dir /tmp/arc archive-history CASE-88
+python3 -m museum_update --archive-dir /tmp/arc archive-reject-retro CASE-88 RPT-CASE-88-v1 --new-shift 0
+```
+
+关键规则（实现见 [`museum_update/archive.py`](museum_update/archive.py)）：
+
+- **按实际在役代次选格式。** 第六代认可 `red_item.classification` 更正，
+  可把红件分类改为已验并签“已更”；若实际回退到不认可该字段的第五代组件，
+  同一份更正只能待核，报告不得签已更、也不得派送。
+- **旧报告原样保留。** cutoff 版本封存后，正文不可改写；开审之后才收妥、
+  或派送之后再来的更正只作附卷（未经同意不随报告自动发出）。确已外发后再来的
+  晚件与重复领取凭联单独留痕。
+- **授权时点由凭件推导。** 报告的授权班级取实际纳入正文的更正的最晚收妥时点，
+  没有任何只改日期倒补授权的入口。
+- **入库可核对。** 每份更正有收件临界拍（快照哈希），派送前会重算校验收件快照
+  与报告快照；`archive-oversight` 会显示公报是否已有同一物料及留档是否可核对。
+
+实际执行记录见 [`records/archive-demo.md`](records/archive-demo.md)：
+`python3 scripts/archive_demo.py`。
 
 ## 掉电恢复
 
